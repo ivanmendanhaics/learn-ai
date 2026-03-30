@@ -1,0 +1,116 @@
+networks:
+  ics-network:
+    driver: bridge
+
+volumes:
+  ics-database:
+  ics-pgdata:
+  ics-mailpit-data:
+  ics-n8n-data:
+  ics-minio-data:
+
+services:
+  app:
+    container_name: ics-app
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - ./:/var/www
+    depends_on:
+      - redis
+      - postgres
+    networks:
+      - ics-network
+
+  nginx:
+    container_name: ics-nginx
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./:/var/www
+      - ./docker/nginx:/etc/nginx/conf.d
+    depends_on:
+      - app
+    networks:
+      - ics-network
+
+  queue:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - ./:/var/www
+    env_file:
+      - .env
+    depends_on:
+      - redis
+      - postgres
+    command: php artisan queue:work --tries=3 --timeout=90
+    networks:
+      - ics-network
+
+  postgres:
+    container_name: ics-postgres
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-icsdb}
+      POSTGRES_USER: ${DB_USERNAME:-icsuser}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-icspwd}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ics-pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/:/docker-entrypoint-initdb.d/
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-icsuser} -d ${DB_DATABASE:-icsdb} -h ${POSTGRES_HOST:-postgres} -p ${POSTGRES_PORT:-5432}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ics-network
+
+  redis:
+    container_name: ics-redis
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - ics-network
+
+  mailpit:
+    container_name: ics-mailpit
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    volumes:
+      - ics-mailpit-data:/data
+    ports:
+      - "1025:1025" # SMTP server
+      - "8025:8025" # Web UI
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_AUTH: "ics.admin:icspwd"
+      MP_SMTP_AUTH_ACCEPT_ANY: 0
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    networks:
+      - ics-network
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    restart: unless-stopped
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      - redis
+    networks:
+      - ics-network
+

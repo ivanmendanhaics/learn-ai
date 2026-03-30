@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Actions\Patients\Domain\Repositories\PatientRepository;
+use App\Actions\Patients\Infrastructure\EloquentPatientRepository;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -11,7 +13,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(PatientRepository::class, EloquentPatientRepository::class);
     }
 
     /**
